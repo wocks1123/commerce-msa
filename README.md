@@ -142,6 +142,7 @@ docker compose -f docker-compose.app.yml down -v
 
 ## 문서
 
+- [아키텍처 의사결정 기록 (ADR)](docs/adr/README.md)
 - [주문 흐름 / 상태 전이](docs/design/flow.md)
 - [Kafka 토픽](docs/design/topics.md)
 - [주요 컴포넌트 (스케줄러, Mock PG, DLT)](docs/design/components.md)
