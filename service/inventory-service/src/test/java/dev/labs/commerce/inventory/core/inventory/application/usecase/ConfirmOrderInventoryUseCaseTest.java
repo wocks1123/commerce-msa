@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,7 +55,7 @@ class ConfirmOrderInventoryUseCaseTest {
         );
         given(inventoryHistoryRepository.existsByOrderIdAndProductIdAndOperationType(
                 orderId, productId, OperationType.CONFIRM)).willReturn(false);
-        given(inventoryRepository.findById(productId)).willReturn(Optional.of(inventory));
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.of(inventory));
 
         // when
         confirmOrderInventoryUseCase.execute(command);
@@ -70,15 +72,18 @@ class ConfirmOrderInventoryUseCaseTest {
     }
 
     @Test
-    @DisplayName("이미 CONFIRM 이력이 있는 항목은 건너뛴다")
+    @DisplayName("행 락을 획득한 뒤 이미 CONFIRM 이력이 있으면 해당 항목은 건너뛴다")
     void execute_whenAlreadyConfirmed_skipsItem() {
         // given
         final String orderId = "order-1";
         final Long productId = 1L;
+        final Inventory inventory = Inventory.create(productId);
+        inventory.increase(10);
         final ConfirmOrderInventoryCommand command = new ConfirmOrderInventoryCommand(
                 orderId,
                 List.of(new ConfirmOrderInventoryCommand.Item(productId, 4))
         );
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.of(inventory));
         given(inventoryHistoryRepository.existsByOrderIdAndProductIdAndOperationType(
                 orderId, productId, OperationType.CONFIRM)).willReturn(true);
 
@@ -86,8 +91,43 @@ class ConfirmOrderInventoryUseCaseTest {
         confirmOrderInventoryUseCase.execute(command);
 
         // then
+        assertThat(inventory.getTotalQuantity()).isEqualTo(10);
+        final InOrder inOrder = inOrder(inventoryRepository, inventoryHistoryRepository);
+        inOrder.verify(inventoryRepository).findByIdWithLock(productId);
+        inOrder.verify(inventoryHistoryRepository).existsByOrderIdAndProductIdAndOperationType(
+                orderId, productId, OperationType.CONFIRM);
         then(inventoryRepository).should(never()).findById(any());
         then(inventoryHistoryRepository).should(never()).save(any(InventoryHistory.class));
+    }
+
+    @Test
+    @DisplayName("다건 확정 시 요청 순서와 무관하게 productId 오름차순으로 행 락을 획득한다")
+    void execute_locksItemsInAscendingProductIdOrder() {
+        // given
+        final String orderId = "order-1";
+        final Inventory inventory1 = Inventory.create(1L);
+        inventory1.increase(10);
+        inventory1.reserve(1);
+        final Inventory inventory2 = Inventory.create(2L);
+        inventory2.increase(10);
+        inventory2.reserve(1);
+        final ConfirmOrderInventoryCommand command = new ConfirmOrderInventoryCommand(
+                orderId,
+                List.of(
+                        new ConfirmOrderInventoryCommand.Item(2L, 1),
+                        new ConfirmOrderInventoryCommand.Item(1L, 1)
+                )
+        );
+        given(inventoryRepository.findByIdWithLock(1L)).willReturn(Optional.of(inventory1));
+        given(inventoryRepository.findByIdWithLock(2L)).willReturn(Optional.of(inventory2));
+
+        // when
+        confirmOrderInventoryUseCase.execute(command);
+
+        // then
+        final InOrder inOrder = inOrder(inventoryRepository);
+        inOrder.verify(inventoryRepository).findByIdWithLock(1L);
+        inOrder.verify(inventoryRepository).findByIdWithLock(2L);
     }
 
     @Test
@@ -100,9 +140,7 @@ class ConfirmOrderInventoryUseCaseTest {
                 orderId,
                 List.of(new ConfirmOrderInventoryCommand.Item(productId, 4))
         );
-        given(inventoryHistoryRepository.existsByOrderIdAndProductIdAndOperationType(
-                orderId, productId, OperationType.CONFIRM)).willReturn(false);
-        given(inventoryRepository.findById(productId)).willReturn(Optional.empty());
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> confirmOrderInventoryUseCase.execute(command))

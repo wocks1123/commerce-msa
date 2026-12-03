@@ -22,7 +22,7 @@ public class IncreaseInventoryQuantityUseCase {
 
     @Transactional
     public IncreaseInventoryQuantityResult execute(IncreaseInventoryQuantityCommand command) {
-        Inventory inventory = inventoryRepository.findById(command.productId())
+        Inventory inventory = inventoryRepository.findByIdWithLock(command.productId())
                 .orElseThrow(() -> new InventoryNotFoundException(InventoryErrorCode.INVENTORY_NOT_FOUND));
 
         inventory.increase(command.quantity());
