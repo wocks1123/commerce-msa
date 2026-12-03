@@ -2,9 +2,16 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
+    paths-ignore: &ignored-paths
+      - '**.md'
+      - 'docs/**'
+      - 'service/http/**'
+      - 'deploy/**'
   pull_request:
-    branches: [main]
+    branches: [ main ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
+    paths-ignore: *ignored-paths
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,10 +19,47 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    name: Detect changes
+    # draft PR은 건너뛰고 ready_for_review 시점에 실행
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.filter.outputs.changes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Filter changed modules
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            common:
+              - 'shared/**'
+              - '*.gradle.kts'
+              - 'gradle/**'
+              - 'gradlew'
+              - 'lombok.config'
+              - '.github/workflows/**'
+            api-gateway:
+              - 'service/api-gateway/**'
+            inventory-service:
+              - 'service/inventory-service/**'
+            order-service:
+              - 'service/order-service/**'
+            payment-service:
+              - 'service/payment-service/**'
+            product-service:
+              - 'service/product-service/**'
+
   test:
     name: Test
+    needs: changes
+    if: needs.changes.outputs.modules != '[]' && needs.changes.outputs.modules != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -36,4 +80,14 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run tests
-        run: ./gradlew test --no-daemon
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+        run: |
+          # 공통 영역(shared, 빌드 설정, 워크플로) 변경 시 전체 테스트
+          if echo "$MODULES" | jq -e 'index("common")' > /dev/null; then
+            TASKS="test"
+          else
+            TASKS=$(echo "$MODULES" | jq -r '.[] | ":service:\(.):test"' | tr '\n' ' ')
+          fi
+          echo "Running: $TASKS"
+          ./gradlew $TASKS -x jacocoTestReport --no-daemon
