@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,14 +41,14 @@ public class ReserveOrderInventoryUseCase {
                         .toList());
         List<ReserveOrderInventoryResult.ItemResult> results = new ArrayList<>();
 
-        for (ReserveOrderInventoryCommand.Item item : command.items()) {
-            if (inventoryHistoryRepository.existsByOrderIdAndProductIdAndOperationType(
-                    command.orderId(), item.productId(), OperationType.RESERVE)) {
-                log.warn("Duplicate RESERVE detected. orderId={}, productId={}", command.orderId(), item.productId());
-                continue;
-            }
+        // 다건 주문 간 데드락을 막기 위해 항상 productId 오름차순으로 행 락을 획득한다.
+        List<ReserveOrderInventoryCommand.Item> sortedItems = command.items().stream()
+                .sorted(Comparator.comparing(ReserveOrderInventoryCommand.Item::productId))
+                .toList();
 
-            Optional<Inventory> inventoryOpt = inventoryRepository.findById(item.productId());
+        for (ReserveOrderInventoryCommand.Item item : sortedItems) {
+            // 행 락을 먼저 획득한 뒤 멱등성을 확인해야 동일 orderId 동시 요청이 직렬화된다.
+            Optional<Inventory> inventoryOpt = inventoryRepository.findByIdWithLock(item.productId());
 
             if (inventoryOpt.isEmpty()) {
                 stockEventPublisher.publishStockReservationFailed(new StockReservationFailedEvent(
@@ -60,6 +61,12 @@ public class ReserveOrderInventoryUseCase {
             }
 
             Inventory inventory = inventoryOpt.get();
+
+            if (inventoryHistoryRepository.existsByOrderIdAndProductIdAndOperationType(
+                    command.orderId(), item.productId(), OperationType.RESERVE)) {
+                log.warn("Duplicate RESERVE detected. orderId={}, productId={}", command.orderId(), item.productId());
+                continue;
+            }
 
             try {
                 inventory.reserve(item.quantity());
