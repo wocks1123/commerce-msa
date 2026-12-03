@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -51,7 +53,7 @@ class ReleaseOrderInventoryUseCaseTest {
         final ReleaseOrderInventoryCommand command = new ReleaseOrderInventoryCommand(productId, orderId, 4);
         given(inventoryHistoryRepository.findOperationTypesByOrderIdAndProductId(orderId, productId))
                 .willReturn(EnumSet.of(OperationType.RESERVE));
-        given(inventoryRepository.findById(productId)).willReturn(Optional.of(inventory));
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.of(inventory));
 
         // when
         releaseOrderInventoryUseCase.execute(command);
@@ -59,6 +61,9 @@ class ReleaseOrderInventoryUseCaseTest {
         // then
         assertThat(inventory.getReservedQuantity()).isZero();
         assertThat(inventory.getAvailableQuantity()).isEqualTo(10);
+        final InOrder inOrder = inOrder(inventoryRepository, inventoryHistoryRepository);
+        inOrder.verify(inventoryRepository).findByIdWithLock(productId);
+        inOrder.verify(inventoryHistoryRepository).findOperationTypesByOrderIdAndProductId(orderId, productId);
         final ArgumentCaptor<InventoryHistory> captor = ArgumentCaptor.forClass(InventoryHistory.class);
         then(inventoryHistoryRepository).should().save(captor.capture());
         assertThat(captor.getValue().getOperationType()).isEqualTo(OperationType.RELEASE);
@@ -68,7 +73,7 @@ class ReleaseOrderInventoryUseCaseTest {
     }
 
     @Test
-    @DisplayName("이미 RELEASE 이력이 있으면 아무 작업도 하지 않는다")
+    @DisplayName("행 락을 획득한 뒤 이미 RELEASE 이력이 있으면 아무 작업도 하지 않는다")
     void execute_whenAlreadyReleased_skips() {
         // given
         final String orderId = "order-1";
@@ -81,12 +86,15 @@ class ReleaseOrderInventoryUseCaseTest {
         releaseOrderInventoryUseCase.execute(command);
 
         // then
+        final InOrder inOrder = inOrder(inventoryRepository, inventoryHistoryRepository);
+        inOrder.verify(inventoryRepository).findByIdWithLock(productId);
+        inOrder.verify(inventoryHistoryRepository).findOperationTypesByOrderIdAndProductId(orderId, productId);
         then(inventoryRepository).should(never()).findById(any());
         then(inventoryHistoryRepository).should(never()).save(any(InventoryHistory.class));
     }
 
     @Test
-    @DisplayName("RESERVE 이력이 없으면 해제 작업을 건너뛴다")
+    @DisplayName("행 락을 획득한 뒤 RESERVE 이력이 없으면 해제 작업을 건너뛴다")
     void execute_whenNoReserveHistory_skips() {
         // given
         final String orderId = "order-1";
@@ -100,6 +108,9 @@ class ReleaseOrderInventoryUseCaseTest {
         releaseOrderInventoryUseCase.execute(command);
 
         // then
+        final InOrder inOrder = inOrder(inventoryRepository, inventoryHistoryRepository);
+        inOrder.verify(inventoryRepository).findByIdWithLock(productId);
+        inOrder.verify(inventoryHistoryRepository).findOperationTypesByOrderIdAndProductId(orderId, productId);
         then(inventoryRepository).should(never()).findById(any());
         then(inventoryHistoryRepository).should(never()).save(any(InventoryHistory.class));
     }
@@ -113,7 +124,7 @@ class ReleaseOrderInventoryUseCaseTest {
         final ReleaseOrderInventoryCommand command = new ReleaseOrderInventoryCommand(productId, orderId, 4);
         given(inventoryHistoryRepository.findOperationTypesByOrderIdAndProductId(orderId, productId))
                 .willReturn(EnumSet.of(OperationType.RESERVE));
-        given(inventoryRepository.findById(productId)).willReturn(Optional.empty());
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> releaseOrderInventoryUseCase.execute(command))

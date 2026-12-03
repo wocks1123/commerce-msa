@@ -45,7 +45,7 @@ class IncreaseInventoryQuantityUseCaseTest {
         final Inventory inventory = Inventory.create(productId);
         inventory.increase(5);
         final IncreaseInventoryQuantityCommand command = new IncreaseInventoryQuantityCommand(productId, 7);
-        given(inventoryRepository.findById(productId)).willReturn(Optional.of(inventory));
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.of(inventory));
 
         // when
         final IncreaseInventoryQuantityResult actual = increaseInventoryQuantityUseCase.execute(command);
@@ -67,7 +67,7 @@ class IncreaseInventoryQuantityUseCaseTest {
         // given
         final Long productId = 999L;
         final IncreaseInventoryQuantityCommand command = new IncreaseInventoryQuantityCommand(productId, 5);
-        given(inventoryRepository.findById(productId)).willReturn(Optional.empty());
+        given(inventoryRepository.findByIdWithLock(productId)).willReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> increaseInventoryQuantityUseCase.execute(command))

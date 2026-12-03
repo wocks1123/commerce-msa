@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -29,6 +30,9 @@ public class ReleaseOrderInventoryUseCase {
         log.info("Releasing inventory: orderId={}, productId={}, quantity={}",
                 command.orderId(), command.productId(), command.quantity());
 
+        // 행 락을 먼저 획득한 뒤 멱등성을 확인해야 동일 orderId 동시 요청이 직렬화된다.
+        Optional<Inventory> inventoryOpt = inventoryRepository.findByIdWithLock(command.productId());
+
         Set<OperationType> ops = inventoryHistoryRepository.findOperationTypesByOrderIdAndProductId(
                 command.orderId(), command.productId());
 
@@ -42,7 +46,7 @@ public class ReleaseOrderInventoryUseCase {
             return;
         }
 
-        Inventory inventory = inventoryRepository.findById(command.productId())
+        Inventory inventory = inventoryOpt
                 .orElseThrow(() -> new InventoryNotFoundException(InventoryErrorCode.INVENTORY_NOT_FOUND));
 
         inventory.release(command.quantity());
