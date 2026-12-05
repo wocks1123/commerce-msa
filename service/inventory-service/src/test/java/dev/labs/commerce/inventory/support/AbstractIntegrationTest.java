@@ -5,17 +5,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
-@Testcontainers
 @ActiveProfiles("integration-test")
 public abstract class AbstractIntegrationTest {
 
-    @Container
     protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
             DockerImageName.parse("postgres:16-alpine"))
             .withInitScript("init-test-schema.sql")
@@ -23,10 +19,17 @@ public abstract class AbstractIntegrationTest {
             .withUrlParam("currentSchema", "inventory")
             .withReuse(true);
 
-    @Container
+    // Kafka는 재사용하지 않는다. 이전 실행의 토픽/컨슈머 그룹이 남은 브로커에서는
+    // 랜덤 그룹 컨슈머(startOffset=latest)가 파티션 할당 전에 발행된 메시지를 놓칠 수 있다.
     protected static final ConfluentKafkaContainer KAFKA = new ConfluentKafkaContainer(
-            DockerImageName.parse("confluentinc/cp-kafka:7.6.1"))
-            .withReuse(true);
+            DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
+
+    // 싱글턴 컨테이너: JVM당 한 번만 시작하고 테스트 클래스마다 종료하지 않는다.
+    // @Container로 관리하면 클래스 종료 시 컨테이너가 내려가 캐시된 Spring 컨텍스트가 이전 포트로 접속한다.
+    static {
+        POSTGRES.start();
+        KAFKA.start();
+    }
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {

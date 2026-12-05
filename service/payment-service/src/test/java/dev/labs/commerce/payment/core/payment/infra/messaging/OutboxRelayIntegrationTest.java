@@ -2,6 +2,7 @@ package dev.labs.commerce.payment.core.payment.infra.messaging;
 
 import dev.labs.commerce.common.event.EventPublisher;
 import dev.labs.commerce.payment.support.AbstractIntegrationTest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,12 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
 
     @MockitoBean
     private EventPublisher eventPublisher;
+
+    // relay는 PENDING 전체를 id 순으로 배치 처리하므로, 다른 테스트 클래스가 남긴 행이 섞이지 않게 비운다.
+    @BeforeEach
+    void setUp() {
+        jdbcTemplate.update("DELETE FROM outbox_message");
+    }
 
     @Test
     @DisplayName("PENDING row를 발행하면 PUBLISHED로 마킹되고 publish가 호출된다")
