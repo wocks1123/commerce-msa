@@ -4,9 +4,15 @@ spring:
   datasource:
     hikari:
       connection-timeout: 3000
+  # 운영과 같은 DDL(V0__init.sql)로 서비스 스키마(currentSchema)에 테이블을 만들고,
+  # 엔티티와 DDL이 어긋나면 컨텍스트 기동 시점에 실패시킨다.
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/migration/V0__init.sql
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
   cloud:
     stream:
       kafka:
