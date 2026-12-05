@@ -13,7 +13,13 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "payment")
+@Table(
+        name = "payment",
+        indexes = {
+                @Index(name = "uk_payment_order_id", columnList = "order_id", unique = true),
+                @Index(name = "uk_payment_idempotency_key", columnList = "idempotency_key", unique = true)
+        }
+)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Payment extends BaseEntity {
