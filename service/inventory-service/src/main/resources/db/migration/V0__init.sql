@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS inventory
     updated_at        TIMESTAMPTZ NOT NULL
 );
 
-CREATE TABLE inventory_history
+CREATE TABLE IF NOT EXISTS inventory_history
 (
     inventory_history_id BIGSERIAL PRIMARY KEY,
     order_id             VARCHAR(36),
