@@ -16,23 +16,17 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.cloud.stream.config.BindingServiceProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 
@@ -48,7 +42,6 @@ import java.util.UUID;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Import(PaymentEventsConsumerIntegrationTest.TestKafkaProducerConfig.class)
 class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
 
     private static final long CUSTOMER_ID = 100L;
@@ -390,20 +383,6 @@ class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
             return objectMapper.readTree(value);
         } catch (Exception e) {
             throw new RuntimeException(e);
-        }
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestKafkaProducerConfig {
-
-        @Bean
-        KafkaTemplate<String, String> testKafkaTemplate(
-                @Value("${spring.cloud.stream.kafka.binder.brokers}") String bootstrapServers) {
-            final Map<String, Object> config = new HashMap<>();
-            config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-            config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(config));
         }
     }
 }
