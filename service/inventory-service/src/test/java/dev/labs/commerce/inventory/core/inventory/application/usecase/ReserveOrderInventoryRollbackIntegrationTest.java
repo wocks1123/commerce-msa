@@ -19,10 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
 import java.time.Duration;
@@ -36,7 +32,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Import(ReserveOrderInventoryRollbackIntegrationTest.TestKafkaConsumerConfig.class)
 class ReserveOrderInventoryRollbackIntegrationTest extends AbstractIntegrationTest {
 
     private static final String TOPIC_STOCK_RESERVATION_FAILED = "stock.reservation.failed";
@@ -53,8 +48,8 @@ class ReserveOrderInventoryRollbackIntegrationTest extends AbstractIntegrationTe
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Autowired
-    private ConsumerFactory<String, String> testKafkaConsumerFactory;
+    @Value("${spring.cloud.stream.kafka.binder.brokers}")
+    private String bootstrapServers;
 
     @Test
     @DisplayName("다건 예약 중 2번째 품목이 재고 부족이면 1번째 품목 차감이 롤백되고 stock.reservation.failed가 1건 발행된다")
@@ -156,8 +151,12 @@ class ReserveOrderInventoryRollbackIntegrationTest extends AbstractIntegrationTe
     }
 
     private Consumer<String, String> subscribingConsumer(String topic) {
-        final Consumer<String, String> consumer = testKafkaConsumerFactory.createConsumer(
-                "test-listener-" + UUID.randomUUID(), "");
+        final Map<String, Object> props = new HashMap<>();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, "test-listener-" + UUID.randomUUID());
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        final Consumer<String, String> consumer = new DefaultKafkaConsumerFactory<>(
+                props, new StringDeserializer(), new StringDeserializer()).createConsumer();
         consumer.subscribe(List.of(topic));
         consumer.poll(Duration.ofMillis(500));
         return consumer;
@@ -199,19 +198,6 @@ class ReserveOrderInventoryRollbackIntegrationTest extends AbstractIntegrationTe
             return objectMapper.readTree(value);
         } catch (Exception e) {
             throw new RuntimeException(e);
-        }
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestKafkaConsumerConfig {
-
-        @Bean
-        ConsumerFactory<String, String> testKafkaConsumerFactory(
-                @Value("${spring.cloud.stream.kafka.binder.brokers}") String bootstrapServers) {
-            final Map<String, Object> props = new HashMap<>();
-            props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-            props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-            return new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(), new StringDeserializer());
         }
     }
 }

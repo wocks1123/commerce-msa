@@ -16,23 +16,17 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.cloud.stream.config.BindingServiceProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 
@@ -48,7 +42,6 @@ import java.util.UUID;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Import(PaymentEventsConsumerIntegrationTest.TestKafkaProducerConfig.class)
 class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
 
     private static final long CUSTOMER_ID = 100L;
@@ -146,21 +139,19 @@ class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
                 sendEnvelope("payment.approved", "PaymentApprovedEvent", payload, order.getOrderId());
 
                 // then : DLT 토픽 라우팅 확인 (기본 재시도 소진 후 DLT로 전달)
-                // 통합 테스트는 컨텍스트마다 random group으로 바인딩하므로, 캐시된 컨텍스트가 여러 개면
-                // 각 컨텍스트가 같은 메시지를 DLT로 보낸다. 건수 대신 모든 DLT 레코드의 내용과 사유를 검증한다.
                 final List<ConsumerRecord<String, String>> dltRecords = pollRecordsByKey(
                         dltConsumer, order.getOrderId(), 1, Duration.ofSeconds(15), Duration.ofSeconds(2));
-                assertThat(dltRecords).isNotEmpty();
-                assertThat(dltRecords).allSatisfy(dltRecord -> {
-                    assertThat(dltRecord.key()).isEqualTo(order.getOrderId());
-                    final JsonNode envelope = readJson(dltRecord.value());
-                    assertThat(envelope.path("payload").path("orderId").asText()).isEqualTo(order.getOrderId());
+                assertThat(dltRecords).hasSize(1);
 
-                    // DLT 사유가 결제 불일치 예외인지 확인
-                    assertThat(dltExceptionHeaders(dltRecord))
-                            .as("DLT exception headers")
-                            .contains(OrderPaymentMismatchException.class.getName());
-                });
+                final ConsumerRecord<String, String> dltRecord = dltRecords.get(0);
+                assertThat(dltRecord.key()).isEqualTo(order.getOrderId());
+                final JsonNode envelope = readJson(dltRecord.value());
+                assertThat(envelope.path("payload").path("orderId").asText()).isEqualTo(order.getOrderId());
+
+                // then : DLT 사유가 결제 불일치 예외인지 확인
+                assertThat(dltExceptionHeaders(dltRecord))
+                        .as("DLT exception headers")
+                        .contains(OrderPaymentMismatchException.class.getName());
 
                 // then : DB 주문 상태는 PENDING 유지
                 final SalesOrder reloaded = salesOrderRepository.findById(order.getOrderId()).orElseThrow();
@@ -390,20 +381,6 @@ class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
             return objectMapper.readTree(value);
         } catch (Exception e) {
             throw new RuntimeException(e);
-        }
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TestKafkaProducerConfig {
-
-        @Bean
-        KafkaTemplate<String, String> testKafkaTemplate(
-                @Value("${spring.cloud.stream.kafka.binder.brokers}") String bootstrapServers) {
-            final Map<String, Object> config = new HashMap<>();
-            config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-            config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(config));
         }
     }
 }
