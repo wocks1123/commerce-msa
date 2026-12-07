@@ -139,21 +139,19 @@ class PaymentEventsConsumerIntegrationTest extends AbstractIntegrationTest {
                 sendEnvelope("payment.approved", "PaymentApprovedEvent", payload, order.getOrderId());
 
                 // then : DLT 토픽 라우팅 확인 (기본 재시도 소진 후 DLT로 전달)
-                // 통합 테스트는 컨텍스트마다 random group으로 바인딩하므로, 캐시된 컨텍스트가 여러 개면
-                // 각 컨텍스트가 같은 메시지를 DLT로 보낸다. 건수 대신 모든 DLT 레코드의 내용과 사유를 검증한다.
                 final List<ConsumerRecord<String, String>> dltRecords = pollRecordsByKey(
                         dltConsumer, order.getOrderId(), 1, Duration.ofSeconds(15), Duration.ofSeconds(2));
-                assertThat(dltRecords).isNotEmpty();
-                assertThat(dltRecords).allSatisfy(dltRecord -> {
-                    assertThat(dltRecord.key()).isEqualTo(order.getOrderId());
-                    final JsonNode envelope = readJson(dltRecord.value());
-                    assertThat(envelope.path("payload").path("orderId").asText()).isEqualTo(order.getOrderId());
+                assertThat(dltRecords).hasSize(1);
 
-                    // DLT 사유가 결제 불일치 예외인지 확인
-                    assertThat(dltExceptionHeaders(dltRecord))
-                            .as("DLT exception headers")
-                            .contains(OrderPaymentMismatchException.class.getName());
-                });
+                final ConsumerRecord<String, String> dltRecord = dltRecords.get(0);
+                assertThat(dltRecord.key()).isEqualTo(order.getOrderId());
+                final JsonNode envelope = readJson(dltRecord.value());
+                assertThat(envelope.path("payload").path("orderId").asText()).isEqualTo(order.getOrderId());
+
+                // then : DLT 사유가 결제 불일치 예외인지 확인
+                assertThat(dltExceptionHeaders(dltRecord))
+                        .as("DLT exception headers")
+                        .contains(OrderPaymentMismatchException.class.getName());
 
                 // then : DB 주문 상태는 PENDING 유지
                 final SalesOrder reloaded = salesOrderRepository.findById(order.getOrderId()).orElseThrow();
